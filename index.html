@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P2P接続テスト</title>
+<style>
+  :root{--bg:#f5f6f8;--card:#fff;--fg:#1d2330;--mut:#667085;--line:#d9dde3;--pri:#2557d6;--ok:#178a4c;--ng:#c4312b;--warn:#b7791f}
+  @media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--fg:#e6e8ec;--mut:#9aa3b2;--line:#323844;--pri:#6b93ff;--ok:#43c47f;--ng:#ff6b63;--warn:#e7b64d}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 "Segoe UI","Hiragino Sans","Meiryo",sans-serif}
+  main{max-width:1400px;margin:0 auto;padding:16px}
+  h1{font-size:20px;margin:4px 0 12px}
+  h2{font-size:16px;margin:0 0 8px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+  .row{display:flex;gap:14px;flex-wrap:wrap}
+  .col{flex:1 1 320px;min-width:0}
+  button{font:inherit;padding:7px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+  button.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+  button.on{background:var(--ok);border-color:var(--ok);color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  textarea,input[type=text],input[type=password]{width:100%;font:12px/1.4 Consolas,monospace;padding:7px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg)}
+  textarea{height:84px;resize:vertical;word-break:break-all}
+  .mut{color:var(--mut);font-size:12px}
+  .ok{color:var(--ok)} .ng{color:var(--ng)} .warn{color:var(--warn)}
+  .step{margin:8px 0}
+  .badge{display:inline-block;padding:2px 9px;border-radius:99px;background:var(--bg);border:1px solid var(--line);font-size:12px;margin-right:6px}
+  #stats{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin:10px 0}
+  .tile{background:#000;border-radius:8px;overflow:hidden;position:relative;aspect-ratio:16/9}
+  .tile video{width:100%;height:100%;object-fit:contain;background:#000}
+  .tile span{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;padding:1px 7px;border-radius:5px}
+  .tile{cursor:zoom-in}
+  .tile.focus{grid-column:1/-1;aspect-ratio:auto;height:78vh;cursor:zoom-out}
+  .tile:fullscreen{aspect-ratio:auto;border-radius:0;cursor:default}
+  .tile .fs{position:absolute;right:6px;top:6px;padding:3px 9px;font-size:13px;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:5px}
+  .tile.audio{aspect-ratio:auto;height:52px;display:flex;align-items:center;padding-left:8px;cursor:default}
+  .tile.audio video,.tile.audio .fs{display:none}.tile.audio span{position:static}
+  .box{height:180px;overflow:auto;border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:var(--bg);font-size:13px}
+  .interim{color:var(--mut);font-style:italic}
+  #log{height:200px;overflow:auto;font:12px/1.5 Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:6px 8px;white-space:pre-wrap;word-break:break-all}
+  .hidden{display:none}
+  details summary{cursor:pointer;color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+  <h1>P2P接続テスト <span class="mut">（WebRTC / サーバー不要・コード手渡し方式）</span></h1>
+
+  <section class="card">
+    <h2>① ネットワーク診断（双方で実施）</h2>
+    <p class="mut">このPCのネットワークで直接P2P接続できる見込みがあるかを調べます。</p>
+    <button id="btnDiag" class="pri">診断する</button>
+    <div id="diagOut" class="step"></div>
+  </section>
+
+  <section class="card" id="connectCard">
+    <h2>② 接続</h2>
+    <div class="row">
+      <div class="col">
+        <b>A. 招待する側（社内）</b>
+        <div class="step"><button id="btnHost" class="pri">招待コードを作成</button></div>
+        <div class="step hidden" id="hostStep1">
+          <div class="mut">1. この招待コードをメール/チャットで相手に送る</div>
+          <textarea id="offerOut" readonly></textarea>
+          <button data-copy="offerOut">コピー</button>
+        </div>
+        <div class="step hidden" id="hostStep2">
+          <div class="mut">2. 相手から返ってきた応答コードを貼り付け</div>
+          <textarea id="answerIn" placeholder="P2P1:..."></textarea>
+          <button id="btnApplyAnswer" class="pri">接続する</button>
+        </div>
+      </div>
+      <div class="col">
+        <b>B. 参加する側（社外）</b>
+        <div class="step">
+          <div class="mut">1. 受け取った招待コードを貼り付け</div>
+          <textarea id="offerIn" placeholder="P2P1:..."></textarea>
+          <button id="btnJoin" class="pri">応答コードを作成</button>
+        </div>
+        <div class="step hidden" id="joinStep2">
+          <div class="mut">2. この応答コードを相手に返送（相手が貼ると接続されます）</div>
+          <textarea id="answerOut" readonly></textarea>
+          <button data-copy="answerOut">コピー</button>
+        </div>
+      </div>
+    </div>
+    <details class="step">
+      <summary>詳細設定（TURNサーバー）</summary>
+      <div class="step mut">直接接続できない環境用の中継サーバー。空欄なら STUN のみ（Google / Cloudflare 公開STUN）。</div>
+      <input type="text" id="turnUrl" placeholder="turn:example.com:3478?transport=udp, turns:example.com:443?transport=tcp">
+      <div class="row step">
+        <div class="col"><input type="text" id="turnUser" placeholder="username"></div>
+        <div class="col"><input type="password" id="turnPass" placeholder="credential"></div>
+      </div>
+      <label><input type="checkbox" id="forceRelay"> TURN経由を強制（中継テスト用）</label>
+    </details>
+  </section>
+
+  <section class="card hidden" id="meetCard">
+    <h2>③ 会議テスト</h2>
+    <div id="stats"></div>
+    <div class="row">
+      <button id="btnMic">🎤 マイク</button>
+      <button id="btnCam">📷 カメラ</button>
+      <button id="btnScreen">🖥 画面共有</button>
+      <button id="btnStt">📝 書き起こし</button>
+      <button id="btnHang">切断</button>
+    </div>
+    <div id="grid"></div>
+    <div class="row">
+      <div class="col">
+        <b>チャット</b>
+        <div id="chat" class="box"></div>
+        <div class="row step" style="gap:6px;flex-wrap:nowrap">
+          <input type="text" id="chatIn" placeholder="メッセージ（Enterで送信）">
+          <button id="btnSend">送信</button>
+        </div>
+      </div>
+      <div class="col">
+        <b>書き起こし</b> <span class="mut">（各自の端末で自分の声を認識し相手に共有）</span>
+        <div id="stt" class="box"></div>
+        <div class="step"><button data-copy-el="stt">書き起こしをコピー</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>ログ</h2>
+    <div id="log"></div>
+    <div class="step"><button id="btnCopyLog">ログをコピー（結果共有用）</button></div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const logLines = [];
+function log(msg, cls){
+  const line = `[${new Date().toLocaleTimeString('ja-JP')}] ${msg}`;
+  logLines.push(line);
+  const d = document.createElement('div'); d.textContent = line; if (cls) d.className = cls;
+  $('#log').appendChild(d); $('#log').scrollTop = 1e9;
+}
+window.addEventListener('error', e => log('JSエラー: ' + e.message, 'ng'));
+window.addEventListener('unhandledrejection', e => log('エラー: ' + (e.reason && e.reason.message || e.reason), 'ng'));
+
+/* ---------- 設定 ---------- */
+const STUN = [{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}];
+function turnServer(){
+  const u = $('#turnUrl').value.trim();
+  if (!u) return [];
+  return [{urls:u.split(',').map(x=>x.trim()).filter(Boolean), username:$('#turnUser').value, credential:$('#turnPass').value}];
+}
+function iceConfig(){
+  return {iceServers:[...STUN, ...turnServer()], iceTransportPolicy:$('#forceRelay').checked?'relay':'all'};
+}
+
+/* ---------- コード化（圧縮+base64） ---------- */
+function b64(u8){ let s=''; for (let i=0;i<u8.length;i++) s+=String.fromCharCode(u8[i]); return btoa(s); }
+function unb64(s){ const b=atob(s); const u=new Uint8Array(b.length); for (let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; }
+async function encode(obj){
+  let bytes = new TextEncoder().encode(JSON.stringify(obj)), z='0';
+  if ('CompressionStream' in window){
+    bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); z='1';
+  }
+  return `P2P${z}:` + b64(bytes);
+}
+async function decode(str){
+  const m = str.replace(/\s+/g,'').match(/^P2P([01]):(.+)$/);
+  if (!m) throw new Error('コードの形式が正しくありません（P2P1: で始まる文字列全体を貼ってください）');
+  let bytes = unb64(m[2]);
+  if (m[1]==='1') bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function candType(c){ return c.type || ((c.candidate||'').match(/ typ (\w+)/)||[])[1] || '?'; }
+function sdpCandSummary(sdp){
+  const cnt = {};
+  (sdp.match(/a=candidate:.*/g)||[]).forEach(l=>{ const t=(l.match(/ typ (\w+)/)||[])[1]; const p=(l.split(' ')[2]||'').toLowerCase(); const k=`${t}/${p}`; cnt[k]=(cnt[k]||0)+1; });
+  return Object.entries(cnt).map(([k,v])=>`${k}×${v}`).join(', ') || 'なし';
+}
+// SDPから候補行を取り出し、候補なしSDPと addIceCandidate 用の候補リストに分ける
+function splitCandidates(sdp){
+  const keep = [], cands = []; let mIndex = -1;
+  for (const line of sdp.split(/\r?\n/)){
+    if (line.startsWith('m=')) mIndex++;
+    if (line.startsWith('a=candidate:')){ cands.push({line, mIndex}); continue; }
+    if (line.startsWith('a=end-of-candidates')) continue;
+    keep.push(line);
+  }
+  // a=mid は候補行より後に出ることがあるため、m行インデックスから mid を引き直す
+  const mids = []; let i = -1;
+  keep.forEach(l=>{ if (l.startsWith('m=')) i++; if (l.startsWith('a=mid:')) mids[i] = l.slice(6); });
+  return {sdp: keep.join('\r\n'), cands: cands.map(c=>({candidate:c.line.slice(2), sdpMid:mids[c.mIndex], sdpMLineIndex:c.mIndex}))};
+}
+function waitGathering(pc, ms=5000){
+  return new Promise(res=>{
+    if (pc.iceGatheringState==='complete') return res();
+    const t = setTimeout(()=>{ log('ICE候補の収集が時間切れ（取得済み候補で続行）','warn'); res(); }, ms);
+    pc.addEventListener('icegatheringstatechange', ()=>{ if (pc.iceGatheringState==='complete'){ clearTimeout(t); res(); } });
+  });
+}
+
+/* ---------- ① 診断 ---------- */
+$('#btnDiag').onclick = async () => {
+  $('#btnDiag').disabled = true; $('#diagOut').textContent = '診断中…';
+  log('ネットワーク診断開始');
+  const servers = [{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}, ...turnServer()];
+  const p = new RTCPeerConnection({iceServers:servers});
+  const cands = [];
+  p.onicecandidate = e => { if (e.candidate && e.candidate.candidate) cands.push(e.candidate); };
+  p.createDataChannel('diag');
+  await p.setLocalDescription(await p.createOffer());
+  await waitGathering(p, 7000);
+  p.close();
+  const host = cands.filter(c=>candType(c)==='host');
+  const srflx = cands.filter(c=>candType(c)==='srflx');
+  const relay = cands.filter(c=>candType(c)==='relay');
+  cands.forEach(c=>log(`  候補: ${candType(c)} ${c.protocol||''} ${c.address||''}:${c.port||''}${c.relatedPort?` (内部ポート ${c.relatedPort})`:''}`));
+  // 対称型NAT判定：同じ内部ポートが STUN サーバーごとに別の外部ポートへ変換されるか
+  const byBase = {};
+  srflx.forEach(c=>{ const k=c.relatedPort||'?'; (byBase[k]=byBase[k]||new Set()).add(`${c.address}:${c.port}`); });
+  const symmetric = Object.values(byBase).some(s=>s.size>1);
+  const pubIPs = [...new Set(srflx.map(c=>c.address).filter(Boolean))];
+  let verdict, cls;
+  if (!srflx.length && !relay.length){ verdict='❌ STUN応答なし：UDPが社内FW等で遮断されている可能性。直接P2P不可 → TURN(TCP/443)が必要'; cls='ng'; }
+  else if (!srflx.length){ verdict='⚠ STUN不可・TURNのみ可：中継経由なら接続可能'; cls='warn'; }
+  else if (symmetric){ verdict='⚠ 対称型NAT：相手側も厳しいNATだと直接接続できない可能性あり（TURNがあれば確実）'; cls='warn'; }
+  else { verdict='✅ 直接P2P接続できる見込みが高いネットワークです'; cls='ok'; }
+  const html = `<div class="${cls}"><b>${verdict}</b></div>
+    <div class="mut">ローカル候補 ${host.length} / STUN(srflx) ${srflx.length} / TURN(relay) ${relay.length}　グローバルIP: ${pubIPs.join(', ')||'取得できず'}　NAT: ${srflx.length?(symmetric?'対称型':'非対称型(良好)'):'不明'}</div>`;
+  $('#diagOut').innerHTML = html;
+  log('診断結果: ' + verdict + ` / host=${host.length} srflx=${srflx.length} relay=${relay.length} NAT=${symmetric?'symmetric':'cone'}`, cls);
+  $('#btnDiag').disabled = false;
+};
+
+/* ---------- ② 接続 ---------- */
+let pc=null, dc=null, polite=false, makingOffer=false, ignoreOffer=false, connectTimer=null;
+
+function createPC(){
+  pc = new RTCPeerConnection(iceConfig());
+  pc.onicecandidate = e => { if (e.candidate && dc && dc.readyState==='open') send({type:'cand', c:e.candidate}); };
+  pc.oniceconnectionstatechange = () => log('ICE状態: ' + pc.iceConnectionState);
+  pc.onconnectionstatechange = () => {
+    const s = pc.connectionState;
+    log('接続状態: ' + s, s==='connected'?'ok':(s==='failed'||s==='disconnected')?'ng':'');
+    if (s==='connected') clearTimeout(connectTimer);
+    if (s==='failed') log('→ 直接接続に失敗しました。双方の診断結果をご確認ください。TURNサーバーを設定すると接続できる可能性があります。','ng');
+  };
+  pc.onnegotiationneeded = async () => {
+    if (!dc || dc.readyState!=='open') return; // 初回は手動コード交換
+    try { makingOffer = true; await pc.setLocalDescription(); send({type:'sdp', sdp:pc.localDescription}); }
+    catch(e){ log('再ネゴシエーション失敗: '+e,'ng'); } finally { makingOffer = false; }
+  };
+  pc.ontrack = onRemoteTrack;
+  pc.ondatachannel = e => setupDC(e.channel);
+}
+function armTimeout(){
+  clearTimeout(connectTimer);
+  connectTimer = setTimeout(()=>{ if (pc && pc.connectionState!=='connected') log('⚠ 20秒経っても接続できていません。社内/社外のFWやNATで直接通信が遮られている可能性があります。','warn'); }, 20000);
+}
+
+$('#btnHost').onclick = async () => {
+  if (pc) pc.close();
+  polite = false; createPC();
+  setupDC(pc.createDataChannel('ctrl'));
+  await pc.setLocalDescription(await pc.createOffer());
+  log('招待コード作成中（ICE候補収集）…');
+  await waitGathering(pc);
+  $('#offerOut').value = await encode({t:'o', sdp:pc.localDescription.sdp});
+  log('自分の候補: ' + sdpCandSummary(pc.localDescription.sdp));
+  log(`招待コード作成完了（${$('#offerOut').value.length}文字）`, 'ok');
+  $('#hostStep1').classList.remove('hidden'); $('#hostStep2').classList.remove('hidden');
+};
+$('#btnApplyAnswer').onclick = async () => {
+  const o = await decode($('#answerIn').value);
+  if (o.t!=='a') throw new Error('これは応答コードではありません');
+  log('相手の候補: ' + sdpCandSummary(o.sdp));
+  await pc.setRemoteDescription({type:'answer', sdp:o.sdp});
+  log('応答コード適用。接続中…'); armTimeout();
+};
+$('#btnJoin').onclick = async () => {
+  const o = await decode($('#offerIn').value);
+  if (o.t!=='o') throw new Error('これは招待コードではありません');
+  if (pc) pc.close();
+  polite = true; createPC();
+  log('相手の候補: ' + sdpCandSummary(o.sdp));
+  // 相手の候補を先に渡すと、収集完了前に接続確認が成功した時点でブラウザが候補収集を打ち切り、
+  // 応答コードからSTUN候補が欠ける。候補を外したオファーで応答を作り、収集完了後に候補を渡す。
+  const {sdp:offerNoCands, cands:remoteCands} = splitCandidates(o.sdp);
+  await pc.setRemoteDescription({type:'offer', sdp:offerNoCands});
+  await pc.setLocalDescription(await pc.createAnswer());
+  log('応答コード作成中（ICE候補収集）…');
+  await waitGathering(pc);
+  $('#answerOut').value = await encode({t:'a', sdp:pc.localDescription.sdp});
+  log('自分の候補: ' + sdpCandSummary(pc.localDescription.sdp));
+  for (const c of remoteCands) await pc.addIceCandidate(c);
+  log('応答コード作成完了。相手に返送してください', 'ok');
+  $('#joinStep2').classList.remove('hidden'); armTimeout();
+};
+
+/* ---------- データチャネル ---------- */
+function send(o){ if (dc && dc.readyState==='open') dc.send(JSON.stringify(o)); }
+let pingTimer=null, appRtt=null;
+function setupDC(ch){
+  dc = ch;
+  dc.onopen = () => {
+    log('✅ データチャネル開通（P2P接続成功）', 'ok');
+    $('#meetCard').classList.remove('hidden');
+    $('#meetCard').scrollIntoView({behavior:'smooth'});
+    clearInterval(pingTimer);
+    pingTimer = setInterval(()=>send({type:'ping', t:performance.now()}), 2000);
+  };
+  dc.onclose = () => { log('データチャネル切断', 'ng'); clearInterval(pingTimer); };
+  dc.onmessage = async e => {
+    const m = JSON.parse(e.data);
+    switch (m.type){
+      case 'chat': addChat('相手', m.text); break;
+      case 'ping': send({type:'pong', t:m.t}); break;
+      case 'pong': appRtt = performance.now() - m.t; break;
+      case 'meta': remoteLabels[m.streamId] = m.label; relabel(m.streamId); break;
+      case 'meta-end': removeTile('r-'+m.streamId); break;
+      case 'stt': showStt('相手', m.text, m.final); break;
+      case 'bye': log('相手が切断しました','warn'); hangup(false); break;
+      case 'sdp': case 'cand': await onSignal(m); break;
+    }
+  };
+}
+async function onSignal(m){
+  try {
+    if (m.type==='sdp'){
+      const d = m.sdp;
+      const collision = d.type==='offer' && (makingOffer || pc.signalingState!=='stable');
+      ignoreOffer = !polite && collision;
+      if (ignoreOffer) return;
+      await pc.setRemoteDescription(d);
+      if (d.type==='offer'){ await pc.setLocalDescription(); send({type:'sdp', sdp:pc.localDescription}); }
+    } else {
+      try { await pc.addIceCandidate(m.c); } catch(e){ if (!ignoreOffer) throw e; }
+    }
+  } catch(e){ log('シグナリングエラー: '+e, 'ng'); }
+}
+
+/* ---------- 統計 ---------- */
+let lastBytes=null;
+setInterval(async () => {
+  if (!pc || $('#meetCard').classList.contains('hidden')) return;
+  const st = await pc.getStats();
+  let pair=null, inV=0, outV=0;
+  st.forEach(r=>{ if (r.type==='transport' && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId); });
+  if (!pair) st.forEach(r=>{ if (r.type==='candidate-pair' && (r.selected || (r.nominated && r.state==='succeeded'))) pair = r; });
+  let route='—', detail='', rtt=null, kbpsIn=0, kbpsOut=0;
+  if (pair){
+    const l = st.get(pair.localCandidateId), r = st.get(pair.remoteCandidateId);
+    if (l && r){
+      route = (l.candidateType==='relay'||r.candidateType==='relay') ? '🔁 TURN中継' : (l.candidateType==='host'&&r.candidateType==='host') ? '🏠 LAN内直結' : '🌐 インターネット直接P2P';
+      detail = `${l.candidateType}/${l.protocol} ⇄ ${r.candidateType}`;
+    }
+    if (pair.currentRoundTripTime!=null) rtt = pair.currentRoundTripTime*1000;
+    const now = performance.now();
+    if (lastBytes){ const dt=(now-lastBytes.t)/1000; kbpsIn=(pair.bytesReceived-lastBytes.r)*8/1000/dt; kbpsOut=(pair.bytesSent-lastBytes.s)*8/1000/dt; }
+    lastBytes = {t:now, r:pair.bytesReceived, s:pair.bytesSent};
+  }
+  st.forEach(r=>{ if (r.type==='inbound-rtp' && r.kind==='video' && r.frameWidth) inV = `${r.frameWidth}x${r.frameHeight} ${Math.round(r.framesPerSecond||0)}fps`; });
+  const b = (k,v)=>`<span class="badge">${k}: <b>${v}</b></span>`;
+  $('#stats').innerHTML =
+    b('状態', pc.connectionState) + b('経路', route) + (detail?b('候補', detail):'') +
+    b('RTT', rtt!=null?rtt.toFixed(0)+'ms':'—') + b('往復(アプリ)', appRtt!=null?appRtt.toFixed(0)+'ms':'—') +
+    b('受信', kbpsIn.toFixed(0)+'kbps') + b('送信', kbpsOut.toFixed(0)+'kbps') + (inV?b('受信映像', inV):'');
+}, 1000);
+
+/* ---------- メディア ---------- */
+const local = {}; const remoteLabels = {};
+const LABEL = {mic:'自分のマイク', cam:'自分のカメラ', screen:'自分の画面'};
+const RLABEL = {mic:'相手の音声', cam:'相手のカメラ', screen:'相手の画面'};
+async function toggleMedia(kind, btn){
+  if (local[kind]) { stopLocal(kind); return; }
+  let stream;
+  if (kind==='mic') stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+  if (kind==='cam') stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280}, height:{ideal:720}}});
+  if (kind==='screen'){
+    stream = await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15, max:30}}, audio:false});
+    stream.getVideoTracks()[0].contentHint = 'detail';
+    stream.getVideoTracks()[0].onended = () => { if (local.screen) stopLocal('screen'); };
+  }
+  send({type:'meta', streamId:stream.id, label:RLABEL[kind]});
+  const senders = stream.getTracks().map(t=>pc.addTrack(t, stream));
+  local[kind] = {stream, senders, btn};
+  if (kind!=='mic') addTile('l-'+kind, stream, LABEL[kind], true);
+  btn.classList.add('on'); log(`${LABEL[kind]} 送信開始`);
+}
+function stopLocal(kind){
+  const l = local[kind]; if (!l) return;
+  l.stream.getTracks().forEach(t=>t.stop());
+  l.senders.forEach(s=>{ try { pc.removeTrack(s); } catch{} });
+  send({type:'meta-end', streamId:l.stream.id});
+  removeTile('l-'+kind); l.btn.classList.remove('on'); delete local[kind];
+  log(`${LABEL[kind]} 停止`);
+}
+function addTile(id, stream, label, muted){
+  let t = document.getElementById(id);
+  if (!t){
+    t = document.createElement('div'); t.id = id; t.className = 'tile';
+    const v = document.createElement('video'); v.autoplay = true; v.playsInline = true; v.muted = !!muted;
+    const s = document.createElement('span');
+    const fs = document.createElement('button'); fs.className = 'fs'; fs.textContent = '⛶ 全画面'; fs.title = '全画面表示（Escで戻る）';
+    fs.onclick = ev => { ev.stopPropagation(); toggleFullscreen(t); };
+    t.onclick = () => { if (!document.fullscreenElement) toggleFocus(t); };
+    t.ondblclick = () => toggleFullscreen(t);
+    t.append(v, s, fs); $('#grid').appendChild(t);
+  }
+  t.querySelector('video').srcObject = stream;
+  t.querySelector('span').textContent = label;
+  t.classList.toggle('audio', stream.getVideoTracks().length===0);
+  t.querySelector('video').play().catch(()=>{});
+}
+// クリック: 画面幅いっぱいに拡大 / 再クリックで元に戻す（拡大は1つだけ）
+function toggleFocus(t){
+  const on = !t.classList.contains('focus');
+  document.querySelectorAll('.tile.focus').forEach(x=>x.classList.remove('focus'));
+  if (on){ t.classList.add('focus'); $('#grid').prepend(t); t.scrollIntoView({behavior:'smooth', block:'start'}); }
+}
+// ⛶ / ダブルクリック: モニター全体に表示（Escで戻る）
+function toggleFullscreen(t){
+  if (document.fullscreenElement) document.exitFullscreen();
+  else t.requestFullscreen().catch(e=>log('全画面表示できません: '+e.message,'ng'));
+}
+function removeTile(id){ const t=document.getElementById(id); if (t){ t.querySelector('video').srcObject=null; t.remove(); } }
+function relabel(sid){ const t=document.getElementById('r-'+sid); if (t) t.querySelector('span').textContent = remoteLabels[sid]; }
+function onRemoteTrack(e){
+  const stream = e.streams[0] || new MediaStream([e.track]);
+  const isNew = !document.getElementById('r-'+stream.id);
+  addTile('r-'+stream.id, stream, remoteLabels[stream.id] || '相手', false);
+  // 相手の画面共有は自動で拡大表示
+  if (isNew && remoteLabels[stream.id]===RLABEL.screen) toggleFocus(document.getElementById('r-'+stream.id));
+  log(`相手の${e.track.kind==='audio'?'音声':'映像'}を受信`, 'ok');
+  stream.onremovetrack = () => { if (!stream.getTracks().length) removeTile('r-'+stream.id); };
+}
+$('#btnMic').onclick = e => toggleMedia('mic', e.currentTarget).catch(err=>log('マイク: '+err.message,'ng'));
+$('#btnCam').onclick = e => toggleMedia('cam', e.currentTarget).catch(err=>log('カメラ: '+err.message,'ng'));
+$('#btnScreen').onclick = e => toggleMedia('screen', e.currentTarget).catch(err=>log('画面共有: '+err.message,'ng'));
+
+/* ---------- チャット ---------- */
+function addChat(who, text){
+  const d = document.createElement('div');
+  d.innerHTML = `<span class="mut">${new Date().toLocaleTimeString('ja-JP')}</span> <b></b> `;
+  d.querySelector('b').textContent = who + ':'; d.append(text);
+  $('#chat').appendChild(d); $('#chat').scrollTop = 1e9;
+}
+function sendChat(){ const v=$('#chatIn').value.trim(); if (!v) return; send({type:'chat', text:v}); addChat('自分', v); $('#chatIn').value=''; }
+$('#btnSend').onclick = sendChat;
+$('#chatIn').addEventListener('keydown', e => { if (e.key==='Enter' && !e.isComposing) sendChat(); });
+
+/* ---------- 書き起こし（Web Speech API） ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec=null, recOn=false; const interimEl = {};
+function showStt(who, text, final){
+  if (!interimEl[who]){ interimEl[who] = document.createElement('div'); interimEl[who].className='interim'; $('#stt').appendChild(interimEl[who]); }
+  if (final){
+    const d = document.createElement('div');
+    d.textContent = `[${new Date().toLocaleTimeString('ja-JP')}] ${who}: ${text}`;
+    $('#stt').insertBefore(d, interimEl[who]); interimEl[who].textContent = '';
+  } else interimEl[who].textContent = `${who}: ${text}…`;
+  $('#stt').scrollTop = 1e9;
+}
+$('#btnStt').onclick = () => {
+  if (!SR){ log('このブラウザは音声認識に非対応です（Chrome / Edge を使用してください）','ng'); return; }
+  if (recOn){ recOn=false; rec.stop(); $('#btnStt').classList.remove('on'); log('書き起こし停止'); return; }
+  rec = new SR(); rec.lang='ja-JP'; rec.continuous=true; rec.interimResults=true;
+  rec.onresult = e => { for (let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i]; const t=r[0].transcript.trim(); if (!t) continue; showStt('自分', t, r.isFinal); send({type:'stt', text:t, final:r.isFinal}); } };
+  rec.onerror = e => { if (e.error!=='no-speech') log('書き起こしエラー: '+e.error, 'ng'); };
+  rec.onend = () => { if (recOn) try { rec.start(); } catch{} };
+  recOn=true; rec.start(); $('#btnStt').classList.add('on'); log('書き起こし開始（ja-JP）');
+};
+
+/* ---------- 切断 ---------- */
+function hangup(notify=true){
+  if (notify) send({type:'bye'});
+  Object.keys(local).forEach(stopLocal);
+  if (recOn){ recOn=false; rec.stop(); $('#btnStt').classList.remove('on'); }
+  clearInterval(pingTimer);
+  setTimeout(()=>{ if (pc){ pc.close(); pc=null; } dc=null; $('#grid').innerHTML=''; lastBytes=null; appRtt=null; }, 200);
+  log('切断しました');
+}
+$('#btnHang').onclick = () => hangup(true);
+
+/* ---------- コピー ---------- */
+async function copyText(t){ try { await navigator.clipboard.writeText(t); log('コピーしました'); } catch { const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); log('コピーしました'); } }
+document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copyText($('#'+b.dataset.copy).value));
+document.querySelectorAll('[data-copy-el]').forEach(b=>b.onclick=()=>copyText($('#'+b.dataset.copyEl).innerText));
+$('#btnCopyLog').onclick = () => copyText(`UA: ${navigator.userAgent}\n` + logLines.join('\n'));
+
+log('準備完了: ' + (window.RTCPeerConnection ? 'WebRTC対応ブラウザ' : '⚠ WebRTC非対応ブラウザ'));
+</script>
+</body>
+</html>
